@@ -1,3 +1,82 @@
+# Drover Android 1.0.0 — release validation build
+
+Replace `Drover-Android-Source.zip` in your existing GitHub repository; the usual debug build workflow is unchanged. Version code 13. Retain v0.9.2 as the tested fallback. No APK is bundled.
+
+- About Drover under Appearance & updates displays the version and offline privacy/third-party notices. All 18 language selections retained; each of the 16 expanded locales now covers 90 common strings, up from 70. Long notices and some technical text remain English. Translations are draft pending review.
+- DirectMode, LocalSocks, VPN service (including the disconnect fix), UsageLedger, IdlePolicy, manifest and native dependency fetch script are unchanged. No additional background timers, probes or permissions. Battery consumption is not measured here.
+- Optional `extras/validate-zip-build.yml` builds and checks lint, native alignment and signatures. Optional `extras/signed-zip-build.yml` now names the 1.0.0 APK/tag correctly. It still requires your own key and only creates a draft prerelease if requested. Normal debug workflow needs no edits.
+- See RELEASE-CHECKLIST.md, PRIVACY-POLICY.txt, THIRD-PARTY-REVIEW.md, SECURITY-REVIEW.md and RELEASE-SIGNING.md. Native review, full licensing, Android tests and signing remain release gates. Source version 1.0.0 does not mean public-release approval.
+
+---
+
+# v0.9.2 — disconnect lifecycle hotfix
+
+Explicit shutdown now publishes Disconnected after cleanup on the main thread, without waiting for Android to destroy a bound VPN service. Duplicate finalization is guarded, and an old instance cannot close the replacement relay. No additional polling is introduced. No changes to DirectMode, LocalSocks, native dependency or languages. If shutdown itself hangs in native code, this patch does not impose a timeout or falsely report completion; force-stop via Android App info and report the issue. Android lifecycle behavior requires real-device testing.
+
+# Drover Android 0.9.1 — language and signing update
+
+18 language options; see `RELEASE-SIGNING.md` for scope, signing instructions and Play Protect guidance. The 0.9.0 release-candidate notes below are retained for history. This version remains a release candidate pending Android testing, dependency review and signing.
+
+# Drover Android v0.9.0 — release candidate
+
+**Phone ZIP workflow:** replace the existing `Drover-Android-Source.zip` in GitHub. No workflow changes needed for the usual debug APK. Version code 10. Keep v0.8 as a fallback.
+
+- Local SOCKS handshakes now have a 16-pending-connection cap and a 10-second total socket-read deadline. Credentials use a timing-resistant comparison. Legitimate authenticated forwarding continues with its original streams and timeouts.
+- The exported launcher no longer automatically connects from an incoming tile action: it requires a user confirmation. Direct Quick Settings connection with prior VPN permission is unchanged.
+- Explicitly disable Android cleartext HTTP policy for app components that honor it; this does not restrict raw forwarded sockets or change Discord traffic.
+- DirectMode, native dependency, network handoff and idle dashboard policy unchanged.
+- Optional `extras/signed-zip-build.yml` now creates a signed artifact and, when selected manually, a draft prerelease with APK and SHA-256. No key is bundled; the ordinary ZIP workflow remains a debug build. A draft requires manual review and publication.
+- See `SECURITY-REVIEW.md` for limitations and release gates. No compiled APK or external audit certification is included.
+
+---
+
+# Drover Android v0.8.0 — intelligent operation
+
+**Phone ZIP workflow:** replace the root `Drover-Android-Source.zip` in your existing repository; keep the existing workflow. Version code 9. Keep the working v0.7 APK and ZIP. No APK is included.
+
+## Changes
+
+- Smart idle dashboard: after 15 seconds without a change in forwarded payload totals, the visible compact dashboard refreshes every five seconds instead of two. Activity is recognized at the next refresh. Expanded diagnostics remain at one second, state changes refresh immediately, and no dashboard refresh occurs while disconnected or off-screen. This does not pause the VPN or Discord networking. Native engine, network selection, underlying callback cadence, VPN socket protection and DirectMode.java are unchanged.
+- Unused relay worker threads now expire after 15 seconds instead of 30. Active workers are unaffected. UDP sockets retain the existing 30-second DNS and 180-second other timeout windows, but recent successful sends keep an outbound-only flow alive when a receive times out. Flow retirement and send are coordinated; association shutdown is synchronized against flow creation. Native engine may independently time out sessions. No additional sweep timer or network traffic is introduced.
+- Existing watchdog also recognizes a closed local SOCKS relay. Recovery remains bounded by the existing two-minute retry limit and monitor cadence; this does not detect every stalled-but-running connection. Active calls may be interrupted during recovery.
+- Expanded diagnostics display open tracked relay sockets and current worker count. Appearance & updates includes the latest 40 state transitions (in memory, local timestamps and network types only), plus share/import settings. Event history is lost when the app process stops and is included in shared diagnostics. It does not contain raw errors or destination IPs.
+- Settings backup is plain JSON shared through the Android share sheet; paste into Import settings while disconnected. It includes theme, language, direct mode, auto reconnect, notification timer and the configured public release repository. No keys, credentials, VPN consent, traffic history or boot permission are exported. Import validates fields and disables automatic update checks and boot startup; enable these again manually if desired.
+- Power button uses system haptic feedback; the launcher uses an adaptive icon. Existing themes and language support are preserved; event descriptions remain English.
+- Persistent signing remains optional via the user-owned key and signed ZIP workflow described below. Do not embed or share signing keys. A one-time uninstall is usually needed when transitioning from a different signer.
+
+## Validation
+
+Host Java tests passed for Direct sequence and same-source-port behavior, TCP and UDP forwarding, IPv6 framing, variable packet sizes, traffic accounting, outbound-only activity beyond a receive timeout, idle socket cleanup and recreation, relay shutdown, idle dashboard policy, bounded privacy-safe event history and version comparison. DirectMode.java and scripts/fetch-engine.sh are byte-identical to v0.7. Android SDK/Gradle unavailable here; APK compilation, settings import/export UI, adaptive icon, lifecycle recovery, incoming calls, notification reliability, and measured battery savings require device testing. The idle display policy reduces scheduled visible dashboard refreshes by 60% during sustained idle; actual battery effect is not measured. No added background probes, wake locks or permission requests. Use only where permitted.
+
+---
+
+Historical notes (older versions):
+
+# Drover Android v0.7.0 — battery efficiency and stability
+
+**Phone ZIP workflow:** replace the root `Drover-Android-Source.zip` in your existing GitHub repository. Keep your existing working build workflow. Version code 8; version name 0.7.0. Keep v0.6.0 APK and source as fallback. No compiled APK is in this archive.
+
+## Battery changes
+
+- Android network callbacks replace the normal 3-second service polling loop; callback bursts are coalesced for 750 ms on the existing service executor. A 60-second fallback checks the native engine and underlying network; if callback registration fails the service retains the previous 3-second check. The timer does not acquire a wake lock or wake a sleeping device. No new network probes, keepalives, location access or battery-exemption requests are introduced. Network selection, TCP socket protection, VPN configuration and DirectMode.java remain unchanged. Auto-reconnect may restart a stopped native engine once; repeated stops within two minutes terminate the tunnel rather than spin. This does not detect every stalled-but-running connection.
+- Reuse UDP receive and send packet buffers and avoid copies of UDP payloads. DNS-only upstream UDP flows expire after 30 seconds without a response; the existing 180-second timeout remains for other flows. TCP worker model and native dependency are unchanged.
+- No dashboard timer while disconnected or off-screen. With the app visible, compact mode refreshes every two seconds, expanded diagnostics every second. Status changes notify the visible activity. Opt-in automatic GitHub checks are limited to once per 24 hours on app launch; manual checks are unchanged.
+- No extra periodic timer for history: changed payload counters are checkpointed about every five minutes by the existing monitor and on graceful disconnect. Only changed totals are saved. History is approximate: traffic is attributed to the local date at checkpoint, recent traffic may be missing, abrupt process termination may lose uncheckpointed bytes, and totals start with v0.7. Data is stored locally; rolling periods are today, seven days, and thirty days.
+
+## Usability and diagnostics
+
+- Quick Settings attempts direct connection when prior VPN permission exists. If Android rejects the launch synchronously or consent is needed, it opens the existing activity path.
+- Expanded diagnostics report last successful upstream TCP connect duration (not voice latency or ping), native watchdog recovery count, and existing per-tunnel counters. Sharing omits detailed error messages, including destination/source IPs. On-device error detail remains available.
+- Appearance & updates includes data usage history and a notification timer toggle. Permanent signing still requires your own key; see previous instructions below.
+
+## Validation and limits
+
+Host-side TCP and UDP relay tests, the original DirectMode sequence, same-port behavior, pass-through, accounting, variable-size UDP frames, IPv6 loopback framing, traffic meter and release comparison pass. `DirectMode.java` and `scripts/fetch-engine.sh` are byte-for-byte identical to v0.6. Android SDK and Gradle are unavailable here, so APK compilation, Android callbacks, watchdog recovery, tile launching, saved history and real power consumption are not tested on a phone. A lower scheduled polling rate is not a measured reduction in battery drain; Discord activity, radio state, device sleep behavior and native engine cost may dominate. Test network switches, a long voice call and screen-off idle against v0.6 under similar conditions. Use only where permitted.
+
+---
+
+Historical notes (older versions):
+
 # Drover Android v0.6.0 — usability and release tools
 
 **Phone ZIP workflow:** replace the root `Drover-Android-Source.zip` in your existing GitHub repository. Do not change the already working workflow for a regular debug APK. Version code 7, version name 0.6.0. Keep the 0.5.1 APK and ZIP as a fallback. No compiled APK is in this archive.
@@ -19,7 +98,7 @@ keytool -genkeypair -keystore drover-release.jks -alias drover -keyalg RSA -keys
 base64 -w0 drover-release.jks
 ```
 
-The second command is Linux syntax. Keep the key, passwords and base64 output private; base64 is not encryption. Store them securely and back up the keystore independently. In your private GitHub repository go to Settings → Secrets and variables → Actions, and add these repository secrets: `DROVER_KEYSTORE_BASE64` (base64 output), `DROVER_STORE_PASSWORD`, `DROVER_KEY_ALIAS` (`drover` if using the example), `DROVER_KEY_PASSWORD`. Never paste secrets into a chat or commit them. Copy `extras/signed-zip-build.yml` into the repository at `.github/workflows/signed-build.yml`. Run **Build signed Drover release** manually from Actions. The workflow uses a temporary key file, verifies the APK signature and produces a checksum. It does not upload the key or publish a release. Continue using the same key for all future releases; if the previous signer differs, Android requires a one-time uninstall (settings and VPN permission are lost). Only run signing workflows on trusted source. No signing key is generated or bundled here.
+The second command is Linux syntax. Keep the key, passwords and base64 output private; base64 is not encryption. Store them securely and back up the keystore independently. In your private GitHub repository go to Settings → Secrets and variables → Actions, and add these repository secrets: `DROVER_KEYSTORE_BASE64` (base64 output), `DROVER_STORE_PASSWORD`, `DROVER_KEY_ALIAS` (`drover` if using the example), `DROVER_KEY_PASSWORD`. Never paste secrets into a chat or commit them. Copy `extras/signed-zip-build.yml` into the repository at `.github/workflows/signed-build.yml`. Run **Build signed Drover release** manually from Actions. The workflow uses a temporary key file, verifies the APK signature and produces a checksum. It does not upload the key. The v0.9 workflow optionally creates a draft prerelease; it never makes it public automatically. Continue using the same key for all future releases; if the previous signer differs, Android requires a one-time uninstall (settings and VPN permission are lost). Only run signing workflows on trusted source. No signing key is generated or bundled here.
 
 ## Validation
 
