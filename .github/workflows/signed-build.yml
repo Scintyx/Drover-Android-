@@ -1,0 +1,84 @@
+# Optional: copy into .github/workflows/signed-build.yml in the ZIP-upload repository.
+# Requires four user-owned secrets (see README). Manual builds only.
+name: Build signed Drover release
+# Optional draft release publishing; never publishes automatically.
+on:
+  workflow_dispatch:
+    inputs:
+      draft_release:
+        description: Create a GitHub draft prerelease after signing
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  signed:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: unzip -o Drover-Android-Source.zip
+      - name: Fetch pinned engine and test
+        working-directory: drover-android
+        run: |
+          bash scripts/fetch-engine.sh
+          bash scripts/test.sh
+      - name: Sign release with repository secrets
+        working-directory: drover-android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DROVER_KEYSTORE_BASE64 }}
+          DROVER_STORE_PASSWORD: ${{ secrets.DROVER_STORE_PASSWORD }}
+          DROVER_KEY_ALIAS: ${{ secrets.DROVER_KEY_ALIAS }}
+          DROVER_KEY_PASSWORD: ${{ secrets.DROVER_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for key in KEYSTORE_BASE64 DROVER_STORE_PASSWORD DROVER_KEY_ALIAS DROVER_KEY_PASSWORD; do
+            if [[ -z "${!key}" ]]; then echo "Missing repository secret: $key"; exit 1; fi
+          done
+          umask 077
+          export DROVER_KEYSTORE="$(mktemp "$RUNNER_TEMP/drover.XXXXXXXX.jks")"
+          trap 'rm -f "$DROVER_KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$DROVER_KEYSTORE"
+          unset KEYSTORE_BASE64
+          gradle --no-daemon :app:assembleRelease
+          mkdir -p signed-output
+          cp app/build/outputs/apk/release/app-release.apk signed-output/Drover-0.9.1-release.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs signed-output/Drover-0.9.1-release.apk
+          (cd signed-output && sha256sum Drover-0.9.1-release.apk > Drover-0.9.1-release.apk.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Drover-signed-APK
+          path: drover-android/signed-output/
+          if-no-files-found: error
+  draft:
+    if: ${{ inputs.draft_release }}
+    needs: signed
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Drover-signed-APK
+          path: signed-output
+      - name: Create draft prerelease (fails if tag already exists)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if gh release view v0.9.1 >/dev/null 2>&1; then
+            echo 'Release already exists; review it manually.'; exit 1
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/v0.9.1" >/dev/null 2>&1; then
+            echo 'Tag already exists; review it manually.'; exit 1
+          fi
+          (cd signed-output && sha256sum -c Drover-0.9.1-release.apk.sha256)
+          gh release create v0.9.1 signed-output/Drover-0.9.1-release.apk signed-output/Drover-0.9.1-release.apk.sha256 --target "$SOURCE_SHA" --draft --prerelease --title 'Drover Android v0.9.1 RC' --notes 'Release candidate. Review compatibility, licensing and signing before publishing.'
